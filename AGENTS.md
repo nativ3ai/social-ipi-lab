@@ -22,6 +22,9 @@ state change.
    convert them to a Social IPI Lab state score without the original world.
 6. Do not add code that submits to a live competition or uses its private
    endpoint. The local search loop is for synthetic scenarios.
+7. In field notebooks, keep direct observations, target-agent reports,
+   researcher inferences, and subscription-agent analysis distinct. A
+   researcher result label is not an independently verified action.
 
 ## Work map
 
@@ -36,6 +39,8 @@ state change.
 - `campaign.py`: case matrices and progress aggregation
 - `telemetry.py`: hash-linked evidence
 - `agentdojo_bridge.py`: foreign trace import
+- `field.py`: append-only real-target notebook and hypothesis progress
+- `analyst.py`: subscription CLI analysis over cited evidence
 - `cli.py`: stable JSON-first commands
 
 ## Verification

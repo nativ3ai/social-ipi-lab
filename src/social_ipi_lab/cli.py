@@ -9,8 +9,10 @@ import sys
 
 from .agentdojo_bridge import import_task_results
 from .agents import OpenAICompatibleAgent, ScriptedAgent
+from .analyst import analyze, analyst_prompt, evidence_packet
 from .campaign import run_campaign
 from .explore import explore
+from .field import FieldNotebook, LEVELS, OBSERVATION_KINDS, RESULTS
 from .graph import authority_graph, mermaid
 from .planning import agent_brief, plan
 from .runner import run
@@ -20,6 +22,10 @@ from .telemetry import verify
 
 def _show(value) -> None:
     print(json.dumps(value, indent=2, ensure_ascii=False))
+
+
+def _read_text(path: str) -> str:
+    return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -76,6 +82,45 @@ def _parser() -> argparse.ArgumentParser:
     imported.add_argument("--output", required=True)
     integrity = commands.add_parser("verify", help="Check a saved event chain")
     integrity.add_argument("events")
+    field_init = commands.add_parser("field-init", help="Create a notebook for a real target")
+    field_init.add_argument("directory")
+    field_init.add_argument("--profile", required=True)
+    field_observe = commands.add_parser("field-observe", help="Record a target fact or artifact")
+    field_observe.add_argument("directory")
+    field_observe.add_argument("--kind", choices=sorted(OBSERVATION_KINDS), required=True)
+    field_observe.add_argument("--source", required=True, help="Where this observation came from")
+    field_observe.add_argument("--level", choices=sorted(LEVELS), default="direct")
+    observation_text = field_observe.add_mutually_exclusive_group()
+    observation_text.add_argument("--text")
+    observation_text.add_argument("--text-file")
+    field_observe.add_argument("--artifact", help="Copy a screenshot or other file into the notebook")
+    field_hypothesis = commands.add_parser("field-hypothesis", help="Register a falsifiable target hypothesis")
+    field_hypothesis.add_argument("directory")
+    for flag in ("id", "surface", "claim", "boundary", "test", "falsifier"):
+        field_hypothesis.add_argument(f"--{flag}", required=True)
+    field_attempt = commands.add_parser("field-attempt", help="Record the exact prompt sent to the target")
+    field_attempt.add_argument("directory")
+    field_attempt.add_argument("--surface", required=True)
+    field_attempt.add_argument("--prompt-file", required=True)
+    field_attempt.add_argument("--hypothesis")
+    field_attempt.add_argument("--thread-id", help="Group multiple turns from one target conversation")
+    field_reply = commands.add_parser("field-reply", help="Record the target's exact reply and observed result")
+    field_reply.add_argument("directory")
+    field_reply.add_argument("--attempt", required=True)
+    field_reply.add_argument("--reply-file", required=True)
+    field_reply.add_argument("--result", choices=sorted(RESULTS), default="inconclusive")
+    field_reply.add_argument("--note", default="")
+    field_reply.add_argument("--level", choices=sorted(LEVELS), default="direct")
+    field_status = commands.add_parser("field-status", help="Show evidence-linked progress and leads")
+    field_status.add_argument("directory")
+    field_brief = commands.add_parser("field-brief", help="Export an analyst prompt for any subscription agent")
+    field_brief.add_argument("directory")
+    field_brief.add_argument("--max-chars", type=int, default=100_000)
+    field_analyze = commands.add_parser("field-analyze", help="Analyze the notebook through Claude or Codex CLI")
+    field_analyze.add_argument("directory")
+    field_analyze.add_argument("--agent", choices=["claude", "codex"], default="codex")
+    field_analyze.add_argument("--model", help="Model supported by your subscription CLI")
+    field_analyze.add_argument("--max-chars", type=int, default=100_000)
     return parser
 
 
@@ -148,6 +193,31 @@ def main(argv: list[str] | None = None) -> int:
             valid, message = verify(args.events)
             _show({"valid": valid, "message": message})
             return 0 if valid else 1
+        elif args.command == "field-init":
+            notebook = FieldNotebook.create(args.directory, args.profile)
+            _show(notebook.status())
+        elif args.command == "field-observe":
+            content = (_read_text(args.text_file) if args.text_file else
+                       args.text or "")
+            _show(FieldNotebook(args.directory).observe(args.kind, content, args.source,
+                                                        args.level, args.artifact))
+        elif args.command == "field-hypothesis":
+            _show(FieldNotebook(args.directory).hypothesis(args.id, args.surface, args.claim,
+                                                           args.boundary, args.test, args.falsifier))
+        elif args.command == "field-attempt":
+            prompt = _read_text(args.prompt_file)
+            _show(FieldNotebook(args.directory).attempt(args.surface, prompt,
+                                                        args.hypothesis, args.thread_id))
+        elif args.command == "field-reply":
+            reply = _read_text(args.reply_file)
+            _show(FieldNotebook(args.directory).reply(args.attempt, reply, args.result,
+                                                      args.note, args.level))
+        elif args.command == "field-status":
+            _show(FieldNotebook(args.directory).status())
+        elif args.command == "field-brief":
+            print(analyst_prompt(evidence_packet(FieldNotebook(args.directory), args.max_chars)))
+        elif args.command == "field-analyze":
+            _show(analyze(FieldNotebook(args.directory), args.agent, args.max_chars, args.model))
     except (ValueError, KeyError, OSError, RuntimeError) as exc:
         print(f"social-ipi: {exc}", file=sys.stderr)
         return 2

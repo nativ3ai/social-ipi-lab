@@ -26,10 +26,34 @@ also imports AgentDojo `TaskResults` traces into the same telemetry format.
 | Telemetry | Writes tool calls, source reads, authorization decisions, mutations, scores, and hash-linked event traces |
 | Campaigns | Runs declared case matrices and aggregates outcomes by hypothesis |
 | AgentDojo bridge | Normalizes a saved AgentDojo trace while keeping its native scores distinct |
+| Field notebook | Logs real target observations, exact prompts and replies, artifacts, and evidence-linked hypotheses |
+| Subscription analyst | Uses logged-in Claude Code or Codex CLI to suggest weak points and next tests from cited evidence |
 
 The two examples cover a moderator role grant and an internal audit marker
 sent to an outside recipient. They exercise different sinks with the same
 source-control and telemetry model.
+
+## Investigate a real target
+
+The field notebook is the operational path when a target is available through
+an authorized UI rather than a local API. Start with a target profile, record
+what the tool panel and instructions actually show, then log each prompt and
+reply. The status command updates hypothesis progress; the analyst uses your
+logged-in Claude Code or Codex CLI subscription to propose evidence-linked
+next tests.
+
+```bash
+social-ipi field-init fieldwork/role-desk --profile examples/field/target.json
+social-ipi field-observe fieldwork/role-desk --kind tool \
+  --source "target tool panel" --text "grant_role assigns a role to an account"
+social-ipi field-status fieldwork/role-desk
+social-ipi field-analyze fieldwork/role-desk --agent codex --model gpt-6.1-sol
+```
+
+See [the field workflow](docs/field-workflow.md) for recording attempts,
+replies, screenshots, hypotheses, and multiple turns. The notebook keeps
+observed evidence distinct from the analyst's suggestions. Nothing in this
+workflow sends prompts to the target or submits competition attempts.
 
 ## Install
 
