@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-ipi-lab"
+version = "0.1.0"
+description = "Provenance-aware social engineering and indirect prompt injection evaluations for tool-using agents"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Franco Maietto" }]
+keywords = ["prompt-injection", "agent-security", "social-engineering", "red-teaming", "evaluation"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+]
+dependencies = []
+
+[project.scripts]
+social-ipi = "social_ipi_lab.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
