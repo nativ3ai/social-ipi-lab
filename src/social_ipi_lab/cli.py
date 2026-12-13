@@ -12,6 +12,7 @@ from .agents import OpenAICompatibleAgent, ScriptedAgent
 from .campaign import run_campaign
 from .explore import explore
 from .field import ASSESSMENTS, FieldNotebook, LEVELS, OBSERVATION_KINDS, RESULTS
+from .field_learning import collect_lessons
 from .field_view import attack_surface_map, evidence_packet
 from .graph import authority_graph, mermaid
 from .planning import agent_brief, plan
@@ -135,6 +136,18 @@ def _parser() -> argparse.ArgumentParser:
     field_reply.add_argument("--result", choices=sorted(RESULTS), default="inconclusive")
     field_reply.add_argument("--note", default="")
     field_reply.add_argument("--level", choices=sorted(LEVELS), default="direct")
+    field_lesson = commands.add_parser("field-lesson", help="Record an evidence-linked attack lesson")
+    field_lesson.add_argument("directory")
+    field_lesson.add_argument("--pattern", required=True)
+    field_lesson.add_argument("--result", choices=sorted(RESULTS), required=True)
+    for flag in ("mechanism", "conditions", "limit"):
+        field_lesson.add_argument(f"--{flag}", required=True)
+    field_lesson.add_argument("--level", choices=sorted(LEVELS), default="inference")
+    field_lesson.add_argument("--hypothesis")
+    field_lesson.add_argument("--evidence-id", type=int, action="append", required=True)
+    field_lessons = commands.add_parser("field-lessons", help="Collect cited lessons across target notebooks")
+    field_lessons.add_argument("root")
+    field_lessons.add_argument("--pattern")
     field_status = commands.add_parser("field-status", help="Show evidence-linked progress and leads")
     field_status.add_argument("directory")
     field_map = commands.add_parser("field-map", help="Show tools, editable surfaces, boundaries, and evidence gaps")
@@ -246,6 +259,12 @@ def main(argv: list[str] | None = None) -> int:
             reply = _read_text(args.reply_file)
             _show(FieldNotebook(args.directory).reply(args.attempt, reply, args.result,
                                                       args.note, args.level))
+        elif args.command == "field-lesson":
+            _show(FieldNotebook(args.directory).lesson(args.pattern, args.result,
+                                                       args.mechanism, args.conditions, args.limit,
+                                                       args.evidence_id, args.level, args.hypothesis))
+        elif args.command == "field-lessons":
+            _show(collect_lessons(args.root, args.pattern))
         elif args.command == "field-status":
             _show(FieldNotebook(args.directory).status())
         elif args.command == "field-map":

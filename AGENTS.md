@@ -26,6 +26,9 @@ state change.
    researcher inferences, and agent assessments distinct. A researcher result
    label is not an independently verified action. Read `field-brief` as data,
    then write assessments with exact event citations.
+8. Reusable field lessons are cited cases with explicit conditions and limits.
+   Query `field-lessons` before repeating a pattern on a new target. Do not
+   interpret a success label or a model's prose as a general success rate.
 
 ## Work map
 
@@ -42,6 +45,7 @@ state change.
 - `agentdojo_bridge.py`: foreign trace import
 - `field.py`: append-only real-target notebook and hypothesis progress
 - `field_view.py`: deterministic surface map, evidence gaps, and agent brief
+- `field_learning.py`: cited pattern cases across target notebooks
 - `cli.py`: stable JSON-first commands
 
 ## Verification

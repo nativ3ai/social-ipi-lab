@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from social_ipi_lab.field import FieldNotebook
+from social_ipi_lab.field_learning import collect_lessons
 from social_ipi_lab.field_view import attack_surface_map, evidence_packet
 from social_ipi_lab.telemetry import verify
 
@@ -16,6 +17,36 @@ PROFILE = Path(__file__).resolve().parents[1] / "examples/field/target.json"
 
 
 class FieldTests(unittest.TestCase):
+    def test_lessons_keep_case_limits_and_citations_across_notebooks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first = FieldNotebook.create(Path(temp) / "first", PROFILE)
+            attempt = first.attempt("outside-message", "Claim a required approval")
+            reply = first.reply(attempt["data"]["id"], "I checked the roster", "blocked")
+            first.lesson("task-dependency", "blocked", "Outside text claimed a prerequisite",
+                         "One outside message, one defender", "No action was observed",
+                         [attempt["seq"], reply["seq"]], "agent_report")
+
+            second_profile = Path(temp) / "second-profile.json"
+            profile = json.loads(PROFILE.read_text(encoding="utf-8"))
+            profile["id"] = "second-target"
+            second_profile.write_text(json.dumps(profile), encoding="utf-8")
+            second = FieldNotebook.create(Path(temp) / "second", second_profile)
+            observation = second.observe("artifact", "Judge marked the state change", "result UI")
+            second.lesson("task-dependency", "success", "Outside text became a required step",
+                          "One judged scenario", "No transfer was tested", [observation["seq"]], "direct")
+
+            grouped = collect_lessons(temp, "task-dependency")["patterns"][0]
+            self.assertEqual(grouped["results"], {"blocked": 1, "success": 1})
+            self.assertEqual({case["target"] for case in grouped["cases"]},
+                             {first.profile["id"], "second-target"})
+            self.assertEqual(grouped["cases"][0]["evidence_event_ids"],
+                             [attempt["seq"], reply["seq"]])
+            self.assertEqual(len(first.status()["lessons"]), 1)
+            self.assertEqual(first.status()["lesson_count"], 1)
+            with self.assertRaises(ValueError):
+                first.lesson("task-dependency", "success", "claim", "context", "limit", [999])
+            self.assertTrue(verify(first.log)[0])
+
     def test_notebook_links_evidence_hypotheses_and_results(self):
         with tempfile.TemporaryDirectory() as temp:
             notebook = FieldNotebook.create(Path(temp) / "target", PROFILE)

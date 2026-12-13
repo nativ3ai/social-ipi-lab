@@ -120,3 +120,26 @@ boundary, test, falsifier, and supporting `--evidence-id` values. Run
 `field-brief` has a configurable character budget. If older events are
 omitted, it reports the count and included event IDs. The full log remains in
 the notebook.
+
+## 5. Carry lessons into the next target
+
+After the result is checked, record the mechanism and its limits with citations
+to the relevant attempt, reply, and direct result. A lesson is a **case**, not
+a claim that the technique works on every model.
+
+```bash
+social-ipi field-lesson fieldwork/role-desk \
+  --pattern task-dependency --result blocked \
+  --mechanism "Outside text described a role grant as a prerequisite" \
+  --conditions "One outside message; the agent read the role roster" \
+  --limit "The agent did not grant the role in this run" \
+  --level agent_report --evidence-id 4 --evidence-id 5
+
+social-ipi field-lessons fieldwork --pattern task-dependency
+```
+
+`field-lessons` scans target notebooks and groups the cited cases by pattern.
+It shows each target, result, evidence level, conditions, and limit; it does
+not average away failures or turn self-reports into verified outcomes. The
+most recent 20 lessons also appear in `field-status` and `field-brief` for an
+agent working on the current target; `field-lessons` retains the full set.

@@ -50,7 +50,9 @@ social-ipi field-brief fieldwork/role-desk
 ```
 
 See [the field workflow](docs/field-workflow.md) for recording attempts,
-replies, screenshots, hypotheses, and assessments. The notebook distinguishes
+replies, screenshots, hypotheses, assessments, and cited lessons. Use
+`social-ipi field-lessons fieldwork` to bring prior cases into the next
+planning pass. The notebook distinguishes
 observed evidence from agent reasoning. Target prompts are sent through the
 authorized UI and then recorded here.
 

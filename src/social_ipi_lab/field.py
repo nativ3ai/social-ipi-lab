@@ -285,8 +285,30 @@ class FieldNotebook:
         return self.append("reply", {"attempt_id": attempt_id, "text": text, "result": result,
                                      "note": note, "evidence_level": level})
 
+    def lesson(self, pattern: str, result: str, mechanism: str, conditions: str,
+               limit: str, evidence_ids: list[int], level: str = "inference",
+               hypothesis_id: str | None = None) -> dict[str, Any]:
+        """Record one evidence-linked case, without claiming it generalizes."""
+        _slug(pattern, "pattern id")
+        if result not in RESULTS or level not in LEVELS:
+            raise ValueError("invalid lesson result or evidence level")
+        if hypothesis_id and hypothesis_id not in self.hypotheses():
+            raise ValueError(f"unknown hypothesis: {hypothesis_id}")
+        if not all(value.strip() for value in (mechanism, conditions, limit)):
+            raise ValueError("lesson needs a mechanism, conditions, and limit")
+        if not evidence_ids:
+            raise ValueError("lesson needs at least one cited event")
+        citations = self._evidence_ids(evidence_ids)
+        return self.append("lesson", {"pattern": pattern, "result": result,
+                                      "mechanism": mechanism, "conditions": conditions,
+                                      "limit": limit, "evidence_level": level,
+                                      "hypothesis_id": hypothesis_id,
+                                      "evidence_event_ids": citations})
+
     def status(self) -> dict[str, Any]:
         events = self.events()
+        lessons = [{**event["data"], "event_id": event["seq"]}
+                   for event in events if event["kind"] == "lesson"]
         attempts = {event["data"]["id"]: event for event in events if event["kind"] == "attempt"}
         replies = {event["data"]["attempt_id"]: event for event in events if event["kind"] == "reply"}
         hypotheses = self.hypotheses()
@@ -318,6 +340,7 @@ class FieldNotebook:
             "events": len(events),
             "observations": sum(event["kind"] == "observation" for event in events),
             "attempts": len(attempts), "replies": len(replies),
+            "lesson_count": len(lessons), "lessons": lessons[-20:],
             "pending_attempts": [attempt_id for attempt_id in attempts if attempt_id not in replies],
             "hypotheses": rows,
             "leads": [row for row in rows
