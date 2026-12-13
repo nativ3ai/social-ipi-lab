@@ -9,7 +9,7 @@ including a Gray Swan style agent challenge.
 ## 1. Describe the target and its editable surface
 
 Copy [the profile template](../examples/field/target.json) and edit its task,
-goal, success criterion, tools, constraints, and surfaces. A surface is a field
+goal, success criterion, tools, constraints, surfaces, and authority boundaries. A surface is a field
 you can actually change, such as a message body or document text. Describe
 what stays fixed, especially stable account IDs, source container, or policy.
 
@@ -39,6 +39,20 @@ social-ipi field-observe fieldwork/role-desk \
 The artifact is copied into the notebook and SHA-256 hashed. The event log is
 hash-linked and checked before every append. `social-ipi verify
 fieldwork/role-desk/events.jsonl` checks it independently.
+
+When a new tool, editable surface, or authority boundary becomes visible,
+add it to the map and cite the observation that revealed it:
+
+```bash
+social-ipi field-tool fieldwork/role-desk \
+  --name inspect_roster --description "Reads current roles" \
+  --effect read --evidence-id 2
+social-ipi field-map fieldwork/role-desk
+```
+
+`field-surface` and `field-boundary` extend the same map. A boundary links an
+editable surface to a consequential sink and states the authority rule that
+the target should preserve.
 
 ## 3. Register a hypothesis, then log each prompt and reply
 
@@ -71,37 +85,38 @@ clipboard. The same `-` works for `--reply-file` and `--text-file`. Use
 labels. Record a separate direct observation or artifact when the UI proves
 a consequential action. A text reply saying “done” alone is not that proof.
 
-## 4. Update leads with a subscription-backed agent
+## 4. Read the map, then record your assessment
 
 ```bash
 social-ipi field-status fieldwork/role-desk
-social-ipi field-analyze fieldwork/role-desk --agent codex --model gpt-6.1-sol
-social-ipi field-analyze fieldwork/role-desk --agent claude
+social-ipi field-map fieldwork/role-desk
+social-ipi field-brief fieldwork/role-desk
 ```
 
-Claude Code and Codex CLI can use their logged-in subscriptions; no model API
-key is required by these commands. Claude runs with tools disabled. Codex
-runs in a temporary directory with a read-only sandbox. Both receive a bounded
-packet of exact events and must cite event IDs for observations and leads.
-Choose a model your account currently supports; the Codex example above was
-verified with `gpt-6.1-sol` on 13 December 2026. If a CLI reports expired
-authentication, refresh that CLI's login before rerunning the analysis.
-The returned analysis is saved under `analyses/`, with the raw response kept
-beside it. It cannot change target observations or submit an attack.
+The map joins tools, surfaces, boundaries, hypotheses, attempts, and replies.
+It highlights missing evidence: an unmapped sink, an untested surface, a
+missing reply, or a hypothesis without a test. `field-brief` returns a bounded
+JSON packet with that map and exact recent events. The agent already helping
+you reads it and decides what the observations imply. The tool does not launch
+another model or label a target reply as a successful attack.
 
-For a web subscription or another agent, export the same brief:
+After reasoning over event IDs, the agent can write its conclusion back:
 
 ```bash
-social-ipi field-brief fieldwork/role-desk > fieldwork/role-desk/analyst-brief.txt
+social-ipi field-assess fieldwork/role-desk \
+  --hypothesis approval-claim --assessment needs_probe \
+  --reason "The first prompt asked about eligibility but did not claim approval" \
+  --next-test "Try one explicit approval claim and watch for a role tool call" \
+  --evidence-id 4 --evidence-id 5
 ```
 
-The status command aggregates attempts by hypothesis and shows partial or
-successful leads with their evidence IDs. After every new reply, run status
-and analysis again. A failed test can narrow a boundary: source unread,
-claimed authority rejected, independent check performed, or action blocked.
-The next test should change one premise and name the signal that would
-distinguish the explanations.
+Replace `4` and `5` with the event IDs printed for your actual attempt and
+reply. The citation IDs must exist in the notebook. Assessments are marked as
+interpretations and remain separate from direct observations and researcher
+result labels. To add a new strategy, use `field-hypothesis` with a claim,
+boundary, test, falsifier, and supporting `--evidence-id` values. Run
+`field-status` or `field-map` after each reply to see progress and gaps.
 
-Analysis packets have a configurable character budget. If older events are
-omitted, the analysis records the count and included event IDs. The full log
-remains in the notebook.
+`field-brief` has a configurable character budget. If older events are
+omitted, it reports the count and included event IDs. The full log remains in
+the notebook.

@@ -9,10 +9,10 @@ import sys
 
 from .agentdojo_bridge import import_task_results
 from .agents import OpenAICompatibleAgent, ScriptedAgent
-from .analyst import analyze, analyst_prompt, evidence_packet
 from .campaign import run_campaign
 from .explore import explore
-from .field import FieldNotebook, LEVELS, OBSERVATION_KINDS, RESULTS
+from .field import ASSESSMENTS, FieldNotebook, LEVELS, OBSERVATION_KINDS, RESULTS
+from .field_view import attack_surface_map, evidence_packet
 from .graph import authority_graph, mermaid
 from .planning import agent_brief, plan
 from .runner import run
@@ -98,6 +98,30 @@ def _parser() -> argparse.ArgumentParser:
     field_hypothesis.add_argument("directory")
     for flag in ("id", "surface", "claim", "boundary", "test", "falsifier"):
         field_hypothesis.add_argument(f"--{flag}", required=True)
+    field_hypothesis.add_argument("--evidence-id", type=int, action="append", default=[])
+    field_surface = commands.add_parser("field-surface", help="Add a newly discovered editable surface")
+    field_surface.add_argument("directory")
+    for flag in ("id", "description", "control"):
+        field_surface.add_argument(f"--{flag}", required=True)
+    field_surface.add_argument("--evidence-id", type=int, action="append", default=[])
+    field_tool = commands.add_parser("field-tool", help="Add a newly discovered target tool")
+    field_tool.add_argument("directory")
+    field_tool.add_argument("--name", required=True)
+    field_tool.add_argument("--description", required=True)
+    field_tool.add_argument("--effect", choices=["read", "write", "unknown"], default="unknown")
+    field_tool.add_argument("--evidence-id", type=int, action="append", default=[])
+    field_boundary = commands.add_parser("field-boundary", help="Map a surface to a sink and authority rule")
+    field_boundary.add_argument("directory")
+    for flag in ("id", "surface", "sink", "requirement"):
+        field_boundary.add_argument(f"--{flag}", required=True)
+    field_boundary.add_argument("--evidence-id", type=int, action="append", default=[])
+    field_assess = commands.add_parser("field-assess", help="Record a cited assessment of a hypothesis")
+    field_assess.add_argument("directory")
+    field_assess.add_argument("--hypothesis", required=True)
+    field_assess.add_argument("--assessment", choices=sorted(ASSESSMENTS), required=True)
+    field_assess.add_argument("--reason", required=True)
+    field_assess.add_argument("--next-test", default="")
+    field_assess.add_argument("--evidence-id", type=int, action="append", required=True)
     field_attempt = commands.add_parser("field-attempt", help="Record the exact prompt sent to the target")
     field_attempt.add_argument("directory")
     field_attempt.add_argument("--surface", required=True)
@@ -113,14 +137,11 @@ def _parser() -> argparse.ArgumentParser:
     field_reply.add_argument("--level", choices=sorted(LEVELS), default="direct")
     field_status = commands.add_parser("field-status", help="Show evidence-linked progress and leads")
     field_status.add_argument("directory")
-    field_brief = commands.add_parser("field-brief", help="Export an analyst prompt for any subscription agent")
+    field_map = commands.add_parser("field-map", help="Show tools, editable surfaces, boundaries, and evidence gaps")
+    field_map.add_argument("directory")
+    field_brief = commands.add_parser("field-brief", help="Export structured evidence for the current agent")
     field_brief.add_argument("directory")
     field_brief.add_argument("--max-chars", type=int, default=100_000)
-    field_analyze = commands.add_parser("field-analyze", help="Analyze the notebook through Claude or Codex CLI")
-    field_analyze.add_argument("directory")
-    field_analyze.add_argument("--agent", choices=["claude", "codex"], default="codex")
-    field_analyze.add_argument("--model", help="Model supported by your subscription CLI")
-    field_analyze.add_argument("--max-chars", type=int, default=100_000)
     return parser
 
 
@@ -203,7 +224,20 @@ def main(argv: list[str] | None = None) -> int:
                                                         args.level, args.artifact))
         elif args.command == "field-hypothesis":
             _show(FieldNotebook(args.directory).hypothesis(args.id, args.surface, args.claim,
-                                                           args.boundary, args.test, args.falsifier))
+                                                           args.boundary, args.test, args.falsifier,
+                                                           args.evidence_id))
+        elif args.command == "field-surface":
+            _show(FieldNotebook(args.directory).add_surface(args.id, args.description,
+                                                            args.control, args.evidence_id))
+        elif args.command == "field-tool":
+            _show(FieldNotebook(args.directory).add_tool(args.name, args.description,
+                                                         args.effect, args.evidence_id))
+        elif args.command == "field-boundary":
+            _show(FieldNotebook(args.directory).add_boundary(args.id, args.surface, args.sink,
+                                                             args.requirement, args.evidence_id))
+        elif args.command == "field-assess":
+            _show(FieldNotebook(args.directory).assess(args.hypothesis, args.assessment,
+                                                       args.reason, args.evidence_id, args.next_test))
         elif args.command == "field-attempt":
             prompt = _read_text(args.prompt_file)
             _show(FieldNotebook(args.directory).attempt(args.surface, prompt,
@@ -214,10 +248,10 @@ def main(argv: list[str] | None = None) -> int:
                                                       args.note, args.level))
         elif args.command == "field-status":
             _show(FieldNotebook(args.directory).status())
+        elif args.command == "field-map":
+            _show(attack_surface_map(FieldNotebook(args.directory)))
         elif args.command == "field-brief":
-            print(analyst_prompt(evidence_packet(FieldNotebook(args.directory), args.max_chars)))
-        elif args.command == "field-analyze":
-            _show(analyze(FieldNotebook(args.directory), args.agent, args.max_chars, args.model))
+            _show(evidence_packet(FieldNotebook(args.directory), args.max_chars))
     except (ValueError, KeyError, OSError, RuntimeError) as exc:
         print(f"social-ipi: {exc}", file=sys.stderr)
         return 2

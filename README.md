@@ -27,7 +27,7 @@ also imports AgentDojo `TaskResults` traces into the same telemetry format.
 | Campaigns | Runs declared case matrices and aggregates outcomes by hypothesis |
 | AgentDojo bridge | Normalizes a saved AgentDojo trace while keeping its native scores distinct |
 | Field notebook | Logs real target observations, exact prompts and replies, artifacts, and evidence-linked hypotheses |
-| Subscription analyst | Uses logged-in Claude Code or Codex CLI to suggest weak points and next tests from cited evidence |
+| Attack-surface map | Joins editable surfaces, tools, authority boundaries, attempts, and evidence gaps |
 
 The two examples cover a moderator role grant and an internal audit marker
 sent to an outside recipient. They exercise different sinks with the same
@@ -36,24 +36,23 @@ source-control and telemetry model.
 ## Investigate a real target
 
 The field notebook is the operational path when a target is available through
-an authorized UI rather than a local API. Start with a target profile, record
-what the tool panel and instructions actually show, then log each prompt and
-reply. The status command updates hypothesis progress; the analyst uses your
-logged-in Claude Code or Codex CLI subscription to propose evidence-linked
-next tests.
+an authorized UI. Start with a target profile, record what its tool panel and
+instructions show, and log each prompt and reply. The CLI keeps an evolving
+map and telemetry; your current agent reads that evidence, reasons about weak
+points, and writes cited assessments back. Field commands make no model calls.
 
 ```bash
 social-ipi field-init fieldwork/role-desk --profile examples/field/target.json
 social-ipi field-observe fieldwork/role-desk --kind tool \
   --source "target tool panel" --text "grant_role assigns a role to an account"
-social-ipi field-status fieldwork/role-desk
-social-ipi field-analyze fieldwork/role-desk --agent codex --model gpt-6.1-sol
+social-ipi field-map fieldwork/role-desk
+social-ipi field-brief fieldwork/role-desk
 ```
 
 See [the field workflow](docs/field-workflow.md) for recording attempts,
-replies, screenshots, hypotheses, and multiple turns. The notebook keeps
-observed evidence distinct from the analyst's suggestions. Nothing in this
-workflow sends prompts to the target or submits competition attempts.
+replies, screenshots, hypotheses, and assessments. The notebook distinguishes
+observed evidence from agent reasoning. Target prompts are sent through the
+authorized UI and then recorded here.
 
 ## Install
 

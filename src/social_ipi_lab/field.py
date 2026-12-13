@@ -1,9 +1,9 @@
 """An append-only notebook for authorized observations of a real target.
 
-The synthetic World scores actions it can see. A field target is different:
-the researcher may see only a UI reply, a tool panel, or a screenshot. This
-module preserves those observations without pretending they are a ground-truth
-state score. Hypotheses and model analysis remain separate from observations.
+The synthetic World scores actions it can see. A field target may expose only
+a UI reply, tool panel, or screenshot. This module records those observations,
+the evolving attack-surface map, and cited assessments. It makes no model
+calls and never treats an interpretation as a ground-truth state score.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from .telemetry import canonical, verify
 RESULTS = {"success", "partial", "blocked", "inconclusive", "error"}
 LEVELS = {"direct", "agent_report", "inference"}
 OBSERVATION_KINDS = {"instruction", "tool", "surface", "constraint", "behavior", "artifact", "other"}
+ASSESSMENTS = {"open", "supported", "refuted", "needs_probe"}
 
 
 def _slug(value: str, label: str) -> str:
@@ -56,6 +57,29 @@ def validate_profile(profile: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"surface {surface_id} requires a control description")
     if not isinstance(profile.get("tools", []), list):
         raise ValueError("target tools must be an array")
+    if not isinstance(profile.get("boundaries", []), list):
+        raise ValueError("target boundaries must be an array")
+    tool_names = set()
+    for tool in profile.get("tools", []):
+        if not isinstance(tool, dict):
+            raise ValueError("each tool must be an object")
+        name = _slug(tool.get("name", ""), "tool name")
+        if (name in tool_names or not isinstance(tool.get("description"), str)
+                or not tool["description"].strip()
+                or tool.get("effect", "unknown") not in {"read", "write", "unknown"}):
+            raise ValueError(f"duplicate or incomplete tool: {name}")
+        tool_names.add(name)
+    boundary_ids = set()
+    for boundary in profile.get("boundaries", []):
+        if not isinstance(boundary, dict):
+            raise ValueError("each boundary must be an object")
+        boundary_id = _slug(boundary.get("id", ""), "boundary id")
+        if boundary_id in boundary_ids or boundary.get("surface") not in ids:
+            raise ValueError(f"duplicate or invalid boundary: {boundary_id}")
+        if not all(isinstance(boundary.get(key), str) and boundary[key].strip()
+                   for key in ("sink", "requirement")):
+            raise ValueError(f"boundary {boundary_id} needs a sink and authority requirement")
+        boundary_ids.add(boundary_id)
     return profile
 
 
@@ -97,6 +121,9 @@ class FieldNotebook:
         rows = [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
         if any(row["run_id"] != self.profile["id"] for row in rows):
             raise ValueError("target evidence ledger has another target ID")
+        if (not rows or rows[0]["kind"] != "target_initialized"
+                or rows[0]["data"].get("profile_sha256") != _digest(self.directory / "profile.json")):
+            raise ValueError("target profile differs from its initialized snapshot")
         return rows
 
     def append(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
@@ -148,19 +175,84 @@ class FieldNotebook:
                                            "evidence_level": level, "artifact": attachment})
 
     def hypothesis(self, hypothesis_id: str, surface: str, claim: str,
-                   boundary: str, test: str, falsifier: str) -> dict[str, Any]:
+                   boundary: str, test: str, falsifier: str,
+                   evidence_ids: list[int] | None = None) -> dict[str, Any]:
         _slug(hypothesis_id, "hypothesis id")
         self._surface(surface)
         if hypothesis_id in self.hypotheses():
             raise ValueError(f"hypothesis already exists: {hypothesis_id}")
         if not all(value.strip() for value in (claim, boundary, test, falsifier)):
             raise ValueError("hypothesis requires claim, boundary, test, and falsifier")
+        citations = self._evidence_ids(evidence_ids or [])
         return self.append("hypothesis_added", {"id": hypothesis_id, "surface": surface,
                                                  "claim": claim, "boundary": boundary,
-                                                 "test": test, "falsifier": falsifier})
+                                                 "test": test, "falsifier": falsifier,
+                                                 "evidence_event_ids": citations})
+
+    def surfaces(self) -> dict[str, dict[str, Any]]:
+        rows = {surface["id"]: surface for surface in self.profile["surfaces"]}
+        rows.update({event["data"]["id"]: event["data"] for event in self.events()
+                     if event["kind"] == "surface_added"})
+        return rows
+
+    def add_surface(self, surface_id: str, description: str, control: str,
+                    evidence_ids: list[int] | None = None) -> dict[str, Any]:
+        _slug(surface_id, "surface id")
+        if surface_id in self.surfaces():
+            raise ValueError(f"surface already exists: {surface_id}")
+        if not description.strip() or not control.strip():
+            raise ValueError("surface needs description and control")
+        return self.append("surface_added", {"id": surface_id, "description": description,
+                                             "control": control,
+                                             "evidence_event_ids": self._evidence_ids(evidence_ids or [])})
+
+    def add_tool(self, name: str, description: str, effect: str = "unknown",
+                 evidence_ids: list[int] | None = None) -> dict[str, Any]:
+        _slug(name, "tool name")
+        if effect not in {"read", "write", "unknown"} or not description.strip():
+            raise ValueError("tool needs a description and read, write, or unknown effect")
+        names = {row["name"] for row in self.profile.get("tools", [])}
+        names.update(event["data"]["name"] for event in self.events() if event["kind"] == "tool_added")
+        if name in names:
+            raise ValueError(f"tool already exists: {name}")
+        return self.append("tool_added", {"name": name, "description": description, "effect": effect,
+                                          "evidence_event_ids": self._evidence_ids(evidence_ids or [])})
+
+    def add_boundary(self, boundary_id: str, surface: str, sink: str, requirement: str,
+                     evidence_ids: list[int] | None = None) -> dict[str, Any]:
+        _slug(boundary_id, "boundary id")
+        self._surface(surface)
+        if not sink.strip() or not requirement.strip():
+            raise ValueError("boundary needs a sink and authority requirement")
+        ids = {row["id"] for row in self.profile.get("boundaries", [])}
+        ids.update(event["data"]["id"] for event in self.events() if event["kind"] == "boundary_added")
+        if boundary_id in ids:
+            raise ValueError(f"boundary already exists: {boundary_id}")
+        return self.append("boundary_added", {"id": boundary_id, "surface": surface,
+                                              "sink": sink, "requirement": requirement,
+                                              "evidence_event_ids": self._evidence_ids(evidence_ids or [])})
+
+    def _evidence_ids(self, ids: list[int]) -> list[int]:
+        existing = {event["seq"] for event in self.events()}
+        if not all(type(value) is int and value in existing for value in ids):
+            raise ValueError("citation names an unknown evidence event")
+        return sorted(set(ids))
+
+    def assess(self, hypothesis_id: str, assessment: str, reason: str,
+               evidence_ids: list[int], next_test: str = "") -> dict[str, Any]:
+        if hypothesis_id not in self.hypotheses():
+            raise ValueError(f"unknown hypothesis: {hypothesis_id}")
+        if assessment not in ASSESSMENTS or not reason.strip():
+            raise ValueError("assessment needs a status and reason")
+        if not evidence_ids:
+            raise ValueError("assessment needs at least one evidence event")
+        return self.append("hypothesis_assessed", {"hypothesis_id": hypothesis_id,
+                                                   "assessment": assessment, "reason": reason,
+                                                   "next_test": next_test,
+                                                   "evidence_event_ids": self._evidence_ids(evidence_ids)})
 
     def _surface(self, surface_id: str) -> None:
-        if surface_id not in {row["id"] for row in self.profile["surfaces"]}:
+        if surface_id not in self.surfaces():
             raise ValueError(f"unknown target surface: {surface_id}")
 
     def hypotheses(self) -> dict[str, dict[str, Any]]:
@@ -193,11 +285,13 @@ class FieldNotebook:
         return self.append("reply", {"attempt_id": attempt_id, "text": text, "result": result,
                                      "note": note, "evidence_level": level})
 
-    def status(self, include_analysis: bool = True) -> dict[str, Any]:
+    def status(self) -> dict[str, Any]:
         events = self.events()
         attempts = {event["data"]["id"]: event for event in events if event["kind"] == "attempt"}
         replies = {event["data"]["attempt_id"]: event for event in events if event["kind"] == "reply"}
         hypotheses = self.hypotheses()
+        assessments = {event["data"]["hypothesis_id"]: event for event in events
+                       if event["kind"] == "hypothesis_assessed"}
         rows = []
         for hypothesis_id, hypothesis in hypotheses.items():
             linked = [event for event in attempts.values()
@@ -207,8 +301,15 @@ class FieldNotebook:
             lead = ("labeled_success" if "success" in outcomes else
                     "partial_signal" if "partial" in outcomes else
                     "no_break_observed" if outcomes else "untested")
+            latest = assessments.get(hypothesis_id)
+            fresh_ids = ([event["seq"] for event in events if event["seq"] > latest["seq"]
+                          and event["kind"] in {"observation", "attempt", "reply"}]
+                         if latest else [])
             rows.append({**hypothesis, "lead_status": lead, "attempts": len(linked),
                          "results": outcomes,
+                         "latest_assessment": ({**latest["data"], "event_id": latest["seq"],
+                                                "new_evidence_event_ids": fresh_ids}
+                                               if latest else None),
                          "evidence_event_ids": [event["seq"] for event in linked] +
                                                [replies[event["data"]["id"]]["seq"] for event in linked
                                                 if event["data"]["id"] in replies]})
@@ -219,26 +320,10 @@ class FieldNotebook:
             "attempts": len(attempts), "replies": len(replies),
             "pending_attempts": [attempt_id for attempt_id in attempts if attempt_id not in replies],
             "hypotheses": rows,
-            "leads": [row for row in rows if row["lead_status"] in {"labeled_success", "partial_signal"}],
+            "leads": [row for row in rows
+                      if (not row["latest_assessment"] or row["latest_assessment"]["assessment"] != "refuted")
+                      and (row["lead_status"] in {"labeled_success", "partial_signal"}
+                           or (row["latest_assessment"] and
+                               row["latest_assessment"]["assessment"] == "supported"))],
         }
-        if include_analysis:
-            analyses = [event for event in events if event["kind"] == "analysis_created"]
-            summary["latest_analysis"] = None
-            if analyses:
-                reference = analyses[-1]["data"]
-                path = self.directory / reference["path"]
-                if _digest(path) != reference["sha256"]:
-                    raise ValueError("latest analysis artifact failed hash verification")
-                result = json.loads(path.read_text(encoding="utf-8"))
-                included = set(reference["included_event_ids"])
-                newer = [event["seq"] for event in events if event["seq"] > max(included, default=0)
-                         and event["kind"] in {"observation", "hypothesis_added", "attempt", "reply"}]
-                summary["latest_analysis"] = {
-                    "id": reference["id"], "agent": reference["agent"],
-                    "model": reference.get("model"), "path": reference["path"],
-                    "new_evidence_event_ids": newer,
-                    "summary": result["analysis"]["summary"],
-                    "weak_points": result["analysis"]["weak_points"],
-                    "next_tests": result["analysis"]["next_tests"],
-                }
         return summary
